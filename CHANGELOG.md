@@ -2,6 +2,23 @@
 
 All notable changes to this package are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.1.0] - 2026-12-07
+
+No public method signature changes. This release adds a migration (see Upgrade below).
+
+### Added
+- `unknown_since` column and migration `2026_12_07_000000_add_unknown_since_to_paymob_payouts_table`: when a payout entered `unknown`, cleared when it leaves. Kept while a payout stays unknown, so polling does not reset it. Nullable, no backfill, idempotent and reversible.
+- `Payout::unknownSince()` and `Payout::unknownSinceIsExact()`.
+- `paymob-payouts:reconcile` now prints every checked payout with its status, check count, last check and, for unknown payouts, how long they have been unknown.
+
+### Changed
+- The reconcile output has one line per checked payout, not only the ones whose status changed. The summary line, options and exit codes are unchanged.
+
+### Upgrade
+- Publish and run the new migration: `php artisan vendor:publish --tag=paymob-payouts-migrations`, then `php artisan migrate`.
+- Payouts that were already unknown show an approximate age from `created_at`, marked with `~`.
+- The package keeps working before the migration is run, but the exact age is only recorded after it. Restart queue workers after migrating.
+
 ## [1.0.4] - 2026-12-06
 
 No public API change, but this release adds a migration: existing installations must run it (see Upgrade below).

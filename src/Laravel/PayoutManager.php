@@ -8,6 +8,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use OmarRaafat\PaymobPayouts\DisbursementRequest;
 use OmarRaafat\PaymobPayouts\DisbursementResult;
 use OmarRaafat\PaymobPayouts\Exceptions\PaymobPayoutsException;
@@ -38,6 +39,9 @@ class PayoutManager
 {
     /** @var PaymobPayouts */
     private $paymob;
+
+    /** @var array<string, bool> Whether the unknown_since column exists, per table. */
+    private static $unknownSinceColumn = [];
 
     public function __construct(PaymobPayouts $paymob)
     {
@@ -139,6 +143,9 @@ class PayoutManager
             // dashboard and calls markFailed() / markSuccessful().
             if ($payout->status === Payout::SENDING) {
                 $payout->status = Status::UNKNOWN;
+                if ($this->hasUnknownSince($payout)) {
+                    $payout->unknown_since = now();
+                }
                 $payout->status_description = 'Not found at Paymob. Check the Paymob dashboard (client reference '
                     . $payout->client_reference_id . ') before sending again.';
                 $payout->save();
@@ -161,12 +168,12 @@ class PayoutManager
      */
     public function markFailed(Payout $payout, string $note): Payout
     {
-        $payout->fill([
+        $payout->fill($this->withUnknownSince($payout, [
             'status' => Status::FAILED,
             'active_reference' => null,
             'status_description' => $note,
             'completed_at' => now(),
-        ])->save();
+        ], null))->save();
         Event::dispatch(new PayoutFailed($payout));
 
         return $payout;
@@ -181,13 +188,13 @@ class PayoutManager
             $guard = $payout->reference;
         }
 
-        $payout->fill([
+        $payout->fill($this->withUnknownSince($payout, [
             'status' => Status::SUCCESSFUL,
             'active_reference' => $guard,
             'status_description' => $note,
             'transaction_id' => $transactionId ?: $payout->transaction_id,
             'completed_at' => now(),
-        ])->save();
+        ], null))->save();
         Event::dispatch(new PayoutSucceeded($payout));
 
         return $payout;
@@ -200,7 +207,15 @@ class PayoutManager
             $payout->active_reference = null;
         }
 
-        $payout->fill([
+        // Entering unknown starts the clock. A row that was already unknown keeps its time, so the
+        // age is not reset on every poll; a NULL there (unknown before the column existed) stays
+        // NULL rather than pretending it just became unknown. Any other status clears it.
+        $unknownSince = null;
+        if ($result->status() === Status::UNKNOWN) {
+            $unknownSince = $payout->status === Status::UNKNOWN ? $payout->unknown_since : now();
+        }
+
+        $payout->fill($this->withUnknownSince($payout, [
             'status' => $result->status(),
             'transaction_id' => $result->transactionId() ?: $payout->transaction_id,
             'paymob_status' => $result->paymobStatus(),
@@ -209,7 +224,7 @@ class PayoutManager
             'http_status' => $result->httpStatus() ?: $payout->http_status,
             'response' => $result->raw() ?: $payout->response,
             'completed_at' => $result->isFinal() ? now() : null,
-        ])->save();
+        ], $unknownSince))->save();
 
         if ($result->isSuccessful()) {
             Event::dispatch(new PayoutSucceeded($payout));
@@ -218,6 +233,38 @@ class PayoutManager
         } elseif ($fromSend) {
             Event::dispatch(new PayoutPending($payout));
         }
+    }
+
+    /** Adds unknown_since to the attributes, when the column exists. */
+    private function withUnknownSince(Payout $payout, array $attributes, $unknownSince): array
+    {
+        if ($this->hasUnknownSince($payout)) {
+            $attributes['unknown_since'] = $unknownSince;
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * Whether the unknown_since migration has been run. An app may upgrade the package before it
+     * migrates: writing a missing column would throw inside send() right after Paymob was called,
+     * leaving the payout stuck in "sending". Until the migration runs the package works as before,
+     * only without the exact unknown age. Checked once per table per process.
+     */
+    private function hasUnknownSince(Payout $payout): bool
+    {
+        $table = $payout->getTable();
+        if (!isset(self::$unknownSinceColumn[$table])) {
+            self::$unknownSinceColumn[$table] = Schema::hasColumn($table, 'unknown_since');
+        }
+
+        return self::$unknownSinceColumn[$table];
+    }
+
+    /** @internal Forget the cached column check (tests, or after migrating in a long-running process). */
+    public static function forgetSchemaCache(): void
+    {
+        self::$unknownSinceColumn = [];
     }
 
     /** The payout that currently blocks this reference: successful, pending, unknown or being sent. */

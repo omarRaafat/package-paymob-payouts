@@ -160,7 +160,7 @@ php artisan vendor:publish --tag=paymob-payouts-migrations
 php artisan migrate        # creates the paymob_payouts table
 ```
 
-Upgrading from 1.0.3 or earlier? Publish the migrations again and run `php artisan migrate`: 1.0.4 adds a migration (see [Upgrading to 1.0.4](#upgrading-to-104)).
+Upgrading from an earlier version? Publish the migrations again and run `php artisan migrate`: 1.0.4 and 1.1.0 each add a migration (see [Upgrading to 1.0.4](#upgrading-to-104) and [Upgrading to 1.1.0](#upgrading-to-110)).
 
 **2. Add your credentials to `.env`**
 
@@ -224,6 +224,7 @@ if ($payout->isSuccessful()) {
 | `isSuccessful()`, `isFailed()`, `isInFlight()` | `isInFlight()` = pending, unknown or sending: wait, don't resend |
 | `reference`, `client_reference_id`, `transaction_id` | Your reference, the id sent to Paymob, Paymob's id |
 | `active_reference` | Managed by the package (equals `reference` while active, empty once failed). Do not write it by hand. |
+| `unknown_since`, `unknownSince()` | Managed by the package: when the payout became `unknown`, empty unless it is unknown. `unknownSince()` falls back to `created_at` for rows that were unknown before 1.1.0 (`unknownSinceIsExact()` is then false). |
 | `amount`, `issuer`, `destination`, `maskedDestination()` | What was sent where |
 | `status_code`, `status_description`, `response` | Paymob's answer |
 | `payable`, `created_by`, `meta` | What it was for and who sent it |
@@ -258,6 +259,18 @@ php artisan migrate
 - Rolling back on SQLite older than 3.35 with Laravel 8 – 10 needs `doctrine/dbal`; without it the rollback refuses and changes nothing.
 - Plain PHP use (no Laravel) is not affected: the guard belongs to the Laravel `PayoutManager` and its table.
 
+### Upgrading to 1.1.0
+
+1.1.0 adds a nullable `unknown_since` column (when a payout became `unknown`). Publish and run the new migration:
+
+```bash
+php artisan vendor:publish --tag=paymob-payouts-migrations
+php artisan migrate
+```
+
+- Existing rows are not changed. Payouts that were already `unknown` show an approximate age taken from `created_at`, marked with `~` in the reconcile output.
+- The package keeps working before you migrate; the exact age is only recorded once the column exists. Restart queue workers after migrating so they start recording it.
+
 ### Events
 
 | Event | When |
@@ -274,7 +287,19 @@ Event::listen(PayoutSucceeded::class, function ($event) {
 
 ### Settling timed-out payouts
 
-The `paymob-payouts:reconcile` command (step 5) asks Paymob about payouts that are pending, unknown or were interrupted, and records the final result (firing the events). A payout Paymob cannot find is **never** marked failed automatically — check it in the Paymob dashboard, then:
+The `paymob-payouts:reconcile` command (step 5) asks Paymob about payouts that are pending, unknown or were interrupted, and records the final result (firing the events). It prints one line per payout it checked:
+
+```text
+#12 inv-1042 unknown 3h12m (7 checks, last check 4m ago)
+#13 inv-1047 unknown ~2d4h since attempt (31 checks, last check 5m ago)
+#14 inv-1050 pending (2 checks, last check 6m ago)
+#15 inv-1051 → successful
+Checked 4, updated 1, errors 0.
+```
+
+For `unknown` payouts the age is how long they have been unknown; `~… since attempt` means it is counted from when the payout was attempted (rows from before 1.1.0), so it may be overstated. The oldest unknown ones are the ones to chase with Paymob.
+
+A payout Paymob cannot find is **never** marked failed automatically — check it in the Paymob dashboard, then:
 
 ```php
 app(PayoutManager::class)->markFailed($payout, 'Checked in Paymob dashboard: not sent.');
@@ -335,7 +360,7 @@ Going live: switch to your production credentials and `PAYMOB_PAYOUTS_ENV=produc
 - Only **trusted, authenticated** code paths should be able to trigger a payout. Never expose a public "send payout" endpoint without authentication, authorisation and an audit log.
 - Restrict who can change payout destinations (wallet number, card, IBAN), and notify the account owner when they change.
 - Use a **shared** cache / token store in production so tokens are reused across servers.
-- Schedule `paymob-payouts:reconcile`, and alert on payouts stuck in `unknown`.
+- Schedule `paymob-payouts:reconcile`, and alert on payouts stuck in `unknown` (the command prints how long each has been unknown; `unknown_since` holds the time for your own alerts).
 - Test on **staging** first; switch `PAYMOB_PAYOUTS_ENV=production` only when ready.
 
 ## Verified against Paymob staging

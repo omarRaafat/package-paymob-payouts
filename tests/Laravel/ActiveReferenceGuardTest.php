@@ -51,6 +51,8 @@ class ActiveReferenceGuardTest extends TestCase
         (new \CreatePaymobPayoutsTable())->up();
         require_once __DIR__ . '/../../database/migrations/2026_12_06_000000_add_active_reference_to_paymob_payouts_table.php';
         (new \AddActiveReferenceToPaymobPayoutsTable())->up();
+        require_once __DIR__ . '/../../database/migrations/2026_12_07_000000_add_unknown_since_to_paymob_payouts_table.php';
+        (new \AddUnknownSinceToPaymobPayoutsTable())->up();
 
         $this->fake = new FakePaymob();
         $this->app->instance(PaymobPayouts::class, $this->fake->client);

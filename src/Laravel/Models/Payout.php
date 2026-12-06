@@ -19,6 +19,7 @@ use OmarRaafat\PaymobPayouts\Status;
  * @property string $status
  * @property string|null $transaction_id
  * @property string|null $status_description
+ * @property \Illuminate\Support\Carbon|null $unknown_since  Package-managed: when the payout became unknown, NULL otherwise. Do not write it by hand.
  */
 class Payout extends Model
 {
@@ -36,6 +37,7 @@ class Payout extends Model
         'http_status' => 'integer',
         'last_checked_at' => 'datetime',
         'completed_at' => 'datetime',
+        'unknown_since' => 'datetime',
     ];
 
     /** Statuses that block another payout for the same reference. */
@@ -86,6 +88,27 @@ class Payout extends Model
     public function isInFlight(): bool
     {
         return in_array($this->status, [Status::PENDING, Status::UNKNOWN, self::SENDING], true);
+    }
+
+    /**
+     * Since when this payout has been unknown; null if it is not unknown. Rows that were already
+     * unknown before unknown_since existed fall back to created_at (the attempt), which can
+     * overstate the time spent unknown: see unknownSinceIsExact().
+     * CarbonInterface, not Illuminate\Support\Carbon: apps may switch date casts to CarbonImmutable.
+     */
+    public function unknownSince(): ?\Carbon\CarbonInterface
+    {
+        if ($this->status !== Status::UNKNOWN) {
+            return null;
+        }
+
+        return $this->unknown_since ?: $this->created_at;
+    }
+
+    /** Whether unknownSince() is the recorded time, not the created_at fallback. */
+    public function unknownSinceIsExact(): bool
+    {
+        return $this->status === Status::UNKNOWN && $this->unknown_since !== null;
     }
 
     public function isBankTransaction(): bool
