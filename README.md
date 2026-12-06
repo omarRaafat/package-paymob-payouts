@@ -160,7 +160,7 @@ php artisan vendor:publish --tag=paymob-payouts-migrations
 php artisan migrate        # creates the paymob_payouts table
 ```
 
-Upgrading from 1.0.x? Publish the migrations again and run `php artisan migrate`: 1.1 adds a migration (see [Upgrading to 1.1](#upgrading-to-11)).
+Upgrading from 1.0.3 or earlier? Publish the migrations again and run `php artisan migrate`: 1.0.4 adds a migration (see [Upgrading to 1.0.4](#upgrading-to-104)).
 
 **2. Add your credentials to `.env`**
 
@@ -244,9 +244,9 @@ $schedule->command('paymob-payouts:reconcile')->everyFiveMinutes()->withoutOverl
 
 Make sure the scheduler runs (`php artisan schedule:work`, or the usual `schedule:run` cron entry).
 
-### Upgrading to 1.1
+### Upgrading to 1.0.4
 
-1.1 adds a database guard: a nullable `active_reference` column with a unique index. Publish and run the new migration:
+1.0.4 adds a database guard: a nullable `active_reference` column with a unique index. Publish and run the new migration:
 
 ```bash
 php artisan vendor:publish --tag=paymob-payouts-migrations

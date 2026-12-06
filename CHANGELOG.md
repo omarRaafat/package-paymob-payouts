@@ -2,9 +2,9 @@
 
 All notable changes to this package are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.0.4] - 2026-12-06
 
-The next release is a minor one (1.1.0), not a patch: it adds a migration and a column and tightens behaviour, with no public API change.
+No public API change, but this release adds a migration: existing installations must run it (see Upgrade below).
 
 ### Added
 - Database-level duplicate-payout guard: a nullable `active_reference` column with a unique index. It holds the reference while a payout is successful, pending, unknown or being sent, and is cleared when it fails, so a failed reference can still be retried. It protects payouts even when the cache lock is missing or not shared between servers.
