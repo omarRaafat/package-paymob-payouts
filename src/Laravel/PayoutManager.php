@@ -4,7 +4,9 @@ namespace OmarRaafat\PaymobPayouts\Laravel;
 
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use OmarRaafat\PaymobPayouts\DisbursementRequest;
 use OmarRaafat\PaymobPayouts\DisbursementResult;
@@ -51,13 +53,16 @@ class PayoutManager
         $request->validate();
 
         return $this->withLock($reference, function () use ($reference, $request, $options) {
-            $existing = Payout::where('reference', $reference)->whereIn('status', Payout::ACTIVE)->latest('id')->first();
+            $existing = $this->activePayoutFor($reference);
             if ($existing) {
                 throw new DuplicatePayoutException($existing);
             }
 
             $payout = new Payout([
                 'reference' => $reference,
+                // Set here as well as in Payout::creating, so the guard holds even when model
+                // events are muted (Event::fake(), withoutEvents()).
+                'active_reference' => $reference,
                 'client_reference_id' => $request->clientReferenceId(),
                 'issuer' => $request->issuer(),
                 'destination' => (string) $request->destination(),
@@ -71,7 +76,25 @@ class PayoutManager
             if (!empty($options['payable']) && $options['payable'] instanceof Model) {
                 $payout->payable()->associate($options['payable']);
             }
-            $payout->save();
+
+            // The unique index on active_reference is the last line of defence when the cache lock
+            // is missing or not shared between servers. The transaction (a savepoint inside the
+            // caller's) keeps a refused insert from aborting an outer PostgreSQL transaction.
+            try {
+                DB::transaction(function () use ($payout) {
+                    $payout->save();
+                });
+            } catch (QueryException $e) {
+                if (!$this->isActiveReferenceViolation($e)) {
+                    throw $e;
+                }
+                $existing = $this->activePayoutFor($reference);
+                if (!$existing) {
+                    throw $e;
+                }
+
+                throw new DuplicatePayoutException($existing);
+            }
 
             try {
                 $result = $this->paymob->disburse($request);
@@ -79,6 +102,7 @@ class PayoutManager
                 // Login refused / invalid request: Paymob was not asked to pay, so this is a clean failure.
                 $payout->fill([
                     'status' => Status::FAILED,
+                    'active_reference' => null,
                     'status_description' => $e->getMessage(),
                     'completed_at' => now(),
                 ])->save();
@@ -137,7 +161,12 @@ class PayoutManager
      */
     public function markFailed(Payout $payout, string $note): Payout
     {
-        $payout->fill(['status' => Status::FAILED, 'status_description' => $note, 'completed_at' => now()])->save();
+        $payout->fill([
+            'status' => Status::FAILED,
+            'active_reference' => null,
+            'status_description' => $note,
+            'completed_at' => now(),
+        ])->save();
         Event::dispatch(new PayoutFailed($payout));
 
         return $payout;
@@ -145,8 +174,16 @@ class PayoutManager
 
     public function markSuccessful(Payout $payout, string $note, ?string $transactionId = null): Payout
     {
+        // A successful payout keeps blocking its reference. A row settled from "failed" has no guard
+        // yet: take it, unless another active row already holds it (a legacy duplicate).
+        $guard = $payout->active_reference;
+        if ($guard === null && !$this->activePayoutFor($payout->reference, $payout->id)) {
+            $guard = $payout->reference;
+        }
+
         $payout->fill([
             'status' => Status::SUCCESSFUL,
+            'active_reference' => $guard,
             'status_description' => $note,
             'transaction_id' => $transactionId ?: $payout->transaction_id,
             'completed_at' => now(),
@@ -158,6 +195,11 @@ class PayoutManager
 
     private function apply(Payout $payout, DisbursementResult $result, bool $fromSend = true): void
     {
+        if ($result->status() === Status::FAILED) {
+            // Free the reference at the database level so it can be retried.
+            $payout->active_reference = null;
+        }
+
         $payout->fill([
             'status' => $result->status(),
             'transaction_id' => $result->transactionId() ?: $payout->transaction_id,
@@ -176,6 +218,29 @@ class PayoutManager
         } elseif ($fromSend) {
             Event::dispatch(new PayoutPending($payout));
         }
+    }
+
+    /** The payout that currently blocks this reference: successful, pending, unknown or being sent. */
+    private function activePayoutFor(string $reference, ?int $exceptId = null): ?Payout
+    {
+        $query = Payout::where('reference', $reference)->whereIn('status', Payout::ACTIVE);
+        if ($exceptId !== null) {
+            $query->where('id', '<>', $exceptId);
+        }
+
+        return $query->latest('id')->first();
+    }
+
+    /**
+     * Whether the insert was refused by the unique index on active_reference. Read from the driver
+     * message: PDO SQLite does not report SQLSTATE 23000 the same way on every PHP version.
+     */
+    private function isActiveReferenceViolation(QueryException $e): bool
+    {
+        $message = $e->getMessage();
+        $index = config('paymob-payouts.table', 'paymob_payouts') . '_active_reference_unique';
+
+        return strpos($message, 'active_reference') !== false || strpos($message, $index) !== false;
     }
 
     /** One payout per reference at a time, across requests and queue workers. */

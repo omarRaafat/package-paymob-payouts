@@ -4,6 +4,18 @@ All notable changes to this package are listed here. Versions follow [Semantic V
 
 ## [Unreleased]
 
+The next release is a minor one (1.1.0), not a patch: it adds a migration and a column and tightens behaviour, with no public API change.
+
+### Added
+- Database-level duplicate-payout guard: a nullable `active_reference` column with a unique index. It holds the reference while a payout is successful, pending, unknown or being sent, and is cleared when it fails, so a failed reference can still be retried. It protects payouts even when the cache lock is missing or not shared between servers.
+- A payout refused by that index at insert becomes the usual `DuplicatePayoutException` carrying the existing payout; Paymob is not called.
+- `markSuccessful()` on a failed payout guards its reference again (unless another active payout already holds it).
+- New migration `2026_12_06_000000_add_active_reference_to_paymob_payouts_table`: fills the column for existing rows, survives tables that already hold duplicate active references (guards the newest, logs a warning, never rewrites a status), idempotent and reversible.
+- Tests for the guard, the race past the cache lock, and the migration on existing data.
+
+### Upgrade
+- Existing installations must publish and run the new migration: `php artisan vendor:publish --tag=paymob-payouts-migrations`, then `php artisan migrate`. Installations that published the old migration only get the new file by publishing again.
+
 ### Fixed (verified on Paymob staging)
 - Paymob's per-field refusals (`{"amount": ["Ensure this value is greater than or equal to 5."]}`) are now kept as the status description (`amount: Ensure this value is greater than or equal to 5.`) instead of an empty one.
 

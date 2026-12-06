@@ -10,6 +10,7 @@ use OmarRaafat\PaymobPayouts\Status;
 /**
  * @property int $id
  * @property string $reference
+ * @property string|null $active_reference  Package-managed guard: equals reference while active, NULL once failed. Do not write it by hand.
  * @property string $client_reference_id
  * @property string $issuer
  * @property string $destination
@@ -39,6 +40,21 @@ class Payout extends Model
 
     /** Statuses that block another payout for the same reference. */
     public const ACTIVE = [Status::SUCCESSFUL, Status::PENDING, Status::UNKNOWN, self::SENDING];
+
+    protected static function boot()
+    {
+        parent::boot();
+
+        // Fill the database guard for active rows created outside PayoutManager. Only on insert:
+        // recomputing it on update could hit the unique index on a legacy duplicate row.
+        static::creating(function (Payout $payout) {
+            // No status yet means the column default, "sending", which is active.
+            $status = $payout->status ?: self::SENDING;
+            if (empty($payout->active_reference) && in_array($status, self::ACTIVE, true)) {
+                $payout->active_reference = $payout->reference;
+            }
+        });
+    }
 
     public function getTable()
     {

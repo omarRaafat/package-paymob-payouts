@@ -20,7 +20,7 @@ Sending money is easy. Not sending it **twice** is the hard part.
 | Situation | What this package does |
 |---|---|
 | Paymob times out or returns a 5xx | Result is **`unknown`**, never "failed" — so nobody presses "send" again while the money may already have left. |
-| The same payout is triggered twice (double click, retry, two workers) | Laravel `PayoutManager` refuses a second payout for the same **reference** while one is successful, pending, unknown or in progress. |
+| The same payout is triggered twice (double click, retry, two workers, two servers) | Laravel `PayoutManager` refuses a second payout for the same **reference** while one is successful, pending, unknown or in progress. Enforced twice: by a cache lock, and by a unique index in the database that holds even when the cache is not shared between servers. |
 | The server crashes mid-payout | A record is written **before** Paymob is called; the `reconcile` command finds out what happened. |
 | Each payout needs to be traceable | Every request carries a unique `client_reference_id` you can look up at Paymob. |
 | Access tokens expire every 60 minutes | Tokens are cached, refreshed, and renewed automatically on a 401. |
@@ -79,6 +79,11 @@ if ($result->isSuccessful()) {
     $later = $paymob->transactionStatus($result->transactionId(), $request->clientReferenceId());
 }
 ```
+
+> **Duplicate protection is your job in plain PHP.** `disburse()` sends every time you call it. The protection against paying the same payout twice (cache lock and database unique index) belongs to the Laravel [`PayoutManager`](#laravel). Without Laravel, do the same yourself:
+> 1. Save a row with your reference **before** calling `disburse()`.
+> 2. Put a unique index on the reference while the payout is active, so a second attempt fails before any money is sent.
+> 3. Never resend a reference whose result is `pending` or `unknown`: check it with `transactionStatus()` first.
 
 ### Payout types
 
@@ -155,6 +160,8 @@ php artisan vendor:publish --tag=paymob-payouts-migrations
 php artisan migrate        # creates the paymob_payouts table
 ```
 
+Upgrading from 1.0.x? Publish the migrations again and run `php artisan migrate`: 1.1 adds a migration (see [Upgrading to 1.1](#upgrading-to-11)).
+
 **2. Add your credentials to `.env`**
 
 ```dotenv
@@ -208,7 +215,7 @@ if ($payout->isSuccessful()) {
 }
 ```
 
-- One **reference** = at most one successful / in-flight payout. After a **failed** one you can send it again.
+- One **reference** = at most one successful / in-flight payout. After a **failed** one you can send it again. The database enforces this too (a unique index on `active_reference`), so two servers racing on the same reference still send only once: the loser gets `DuplicatePayoutException` and Paymob is never called.
 - Every attempt is a row in `paymob_payouts`. Query it with the `OmarRaafat\PaymobPayouts\Laravel\Models\Payout` model:
 
 | On `Payout` | |
@@ -216,6 +223,7 @@ if ($payout->isSuccessful()) {
 | `status` | `successful`, `failed`, `pending`, `unknown` (or `sending` while the call is running) |
 | `isSuccessful()`, `isFailed()`, `isInFlight()` | `isInFlight()` = pending, unknown or sending: wait, don't resend |
 | `reference`, `client_reference_id`, `transaction_id` | Your reference, the id sent to Paymob, Paymob's id |
+| `active_reference` | Managed by the package (equals `reference` while active, empty once failed). Do not write it by hand. |
 | `amount`, `issuer`, `destination`, `maskedDestination()` | What was sent where |
 | `status_code`, `status_description`, `response` | Paymob's answer |
 | `payable`, `created_by`, `meta` | What it was for and who sent it |
@@ -235,6 +243,20 @@ $schedule->command('paymob-payouts:reconcile')->everyFiveMinutes()->withoutOverl
 ```
 
 Make sure the scheduler runs (`php artisan schedule:work`, or the usual `schedule:run` cron entry).
+
+### Upgrading to 1.1
+
+1.1 adds a database guard: a nullable `active_reference` column with a unique index. Publish and run the new migration:
+
+```bash
+php artisan vendor:publish --tag=paymob-payouts-migrations
+php artisan migrate
+```
+
+- Safe on a table that already holds data. If a reference already has more than one active payout, only the newest row is guarded, no status is changed, and a warning lists those references: check them in the Paymob dashboard and settle the others with `markFailed()` / `markSuccessful()`.
+- On MySQL with a case-insensitive (`_ci`) collation, references are compared case-insensitively (`INV-1` and `inv-1` are the same reference), exactly as the existing check in `PayoutManager` already does there.
+- Rolling back on SQLite older than 3.35 with Laravel 8 – 10 needs `doctrine/dbal`; without it the rollback refuses and changes nothing.
+- Plain PHP use (no Laravel) is not affected: the guard belongs to the Laravel `PayoutManager` and its table.
 
 ### Events
 

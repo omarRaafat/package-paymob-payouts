@@ -47,6 +47,8 @@ class PayoutManagerTest extends TestCase
         parent::setUp();
         require_once __DIR__ . '/../../database/migrations/2026_01_01_000000_create_paymob_payouts_table.php';
         (new \CreatePaymobPayoutsTable())->up();
+        require_once __DIR__ . '/../../database/migrations/2026_12_06_000000_add_active_reference_to_paymob_payouts_table.php';
+        (new \AddActiveReferenceToPaymobPayoutsTable())->up();
 
         $this->fake = new FakePaymob();
         $this->app->instance(PaymobPayouts::class, $this->fake->client);
