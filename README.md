@@ -269,7 +269,8 @@ php artisan migrate
 ```
 
 - Existing rows are not changed. Payouts that were already `unknown` show an approximate age taken from `created_at`, marked with `~` in the reconcile output.
-- The package keeps working before you migrate; the exact age is only recorded once the column exists. Restart queue workers after migrating so they start recording it.
+- The package keeps working before you migrate; the exact age is only recorded once the column exists. Running queue workers notice the new column within a minute; no restart is needed.
+- The reconcile command now checks unknown payouts that Paymob keeps not finding less often (see `reconcile_backoff` below). To keep checking them on every run, set `'reconcile_backoff' => []` in `config/paymob-payouts.php`.
 
 ### Events
 
@@ -290,14 +291,18 @@ Event::listen(PayoutSucceeded::class, function ($event) {
 The `paymob-payouts:reconcile` command (step 5) asks Paymob about payouts that are pending, unknown or were interrupted, and records the final result (firing the events). It prints one line per payout it checked:
 
 ```text
-#12 inv-1042 unknown 3h12m (7 checks, last check 4m ago)
-#13 inv-1047 unknown ~2d4h since attempt (31 checks, last check 5m ago)
+1 unknown payout not due yet (checked less often after many checks).
+#12 inv-1042 unknown 3h12m (9 checks, last check 32m ago)
+#13 inv-1047 unknown ~2d4h since attempt (31 checks, last check 6h2m ago)
 #14 inv-1050 pending (2 checks, last check 6m ago)
 #15 inv-1051 → successful
 Checked 4, updated 1, errors 0.
 ```
 
 For `unknown` payouts the age is how long they have been unknown; `~… since attempt` means it is counted from when the payout was attempted (rows from before 1.1.0), so it may be overstated. The oldest unknown ones are the ones to chase with Paymob.
+
+- Payouts checked least recently go first, so when more payouts need checking than `--limit` (default 100) allows, they take turns.
+- An `unknown` payout that Paymob keeps not finding is checked less often as its checks add up: by default every run for about the first 30 minutes, then every 30 minutes, then every 2 hours, then every 6 hours. It is never marked failed. Change this with `reconcile_backoff` in `config/paymob-payouts.php` (`[checks so far => minutes between checks]`, `[]` = every run). Pending payouts are always checked on every run.
 
 A payout Paymob cannot find is **never** marked failed automatically — check it in the Paymob dashboard, then:
 

@@ -74,6 +74,44 @@ class Payout extends Model
             ->where('updated_at', '<=', now()->subMinutes($olderThanMinutes));
     }
 
+    /**
+     * Leaves out "unknown" payouts that are not due yet under the backoff schedule
+     * ([checks so far => minutes between checks], see config reconcile_backoff). Other statuses,
+     * and rows never checked, are always due. Built on checks and last_checked_at only, so it
+     * works on any database and without the unknown_since column.
+     */
+    public function scopeDueForCheck($query, array $backoff)
+    {
+        $tiers = [];
+        foreach ($backoff as $checks => $minutes) {
+            if ((int) $minutes > 0) {
+                $tiers[(int) $checks] = (int) $minutes;
+            }
+        }
+        if (!$tiers) {
+            return $query;
+        }
+        ksort($tiers);
+        $thresholds = array_keys($tiers);
+
+        return $query->where(function ($query) use ($tiers, $thresholds) {
+            $query->where('status', '<>', Status::UNKNOWN)
+                ->orWhereNull('last_checked_at')
+                ->orWhere('checks', '<', $thresholds[0]);
+
+            foreach ($thresholds as $i => $from) {
+                $to = $thresholds[$i + 1] ?? null;
+                $query->orWhere(function ($tier) use ($from, $to, $tiers) {
+                    $tier->where('checks', '>=', $from)
+                        ->where('last_checked_at', '<=', now()->subMinutes($tiers[$from]));
+                    if ($to !== null) {
+                        $tier->where('checks', '<', $to);
+                    }
+                });
+            }
+        });
+    }
+
     public function isSuccessful(): bool
     {
         return $this->status === Status::SUCCESSFUL;

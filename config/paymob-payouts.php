@@ -32,4 +32,10 @@ return [
 
     // Reconcile: payouts still pending / unknown after this many minutes are checked with Paymob.
     'reconcile_after_minutes' => 2,
+
+    // Reconcile: an "unknown" payout Paymob still cannot find is checked less often as its checks add
+    // up (it is never marked failed automatically). Checks so far => minutes between checks.
+    // With the defaults and a 5-minute schedule: every run for about 30 minutes, then every 30
+    // minutes, then every 2 hours, then every 6 hours. [] checks it on every run.
+    'reconcile_backoff' => [6 => 30, 12 => 120, 24 => 360],
 ];

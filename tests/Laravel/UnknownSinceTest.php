@@ -246,7 +246,7 @@ class UnknownSinceTest extends TestCase
     {
         $unknown = $this->payout('inv-1', Status::UNKNOWN, [
             'unknown_since' => now()->subHours(3)->subMinutes(12), 'created_at' => now()->subDay(),
-            'checks' => 6, 'last_checked_at' => now()->subMinutes(4),
+            'checks' => 4, 'last_checked_at' => now()->subMinutes(4),
         ]);
         $legacy = $this->payout('inv-2', Status::UNKNOWN, ['created_at' => now()->subDays(2)->subHours(4)]);
         $pending = $this->payout('inv-3', Status::PENDING, [
@@ -264,7 +264,7 @@ class UnknownSinceTest extends TestCase
         );
 
         $this->artisan('paymob-payouts:reconcile')
-            ->expectsOutput('#' . $unknown->id . ' inv-1 unknown 3h12m (7 checks, last check 4m ago)')
+            ->expectsOutput('#' . $unknown->id . ' inv-1 unknown 3h12m (5 checks, last check 4m ago)')
             ->expectsOutput('#' . $legacy->id . ' inv-2 unknown ~2d4h since attempt (1 check, last check never)')
             ->expectsOutput('#' . $pending->id . ' inv-3 pending (2 checks, last check 6m ago)')
             ->expectsOutput('#' . $settled->id . ' inv-4 → successful')
@@ -295,6 +295,83 @@ class UnknownSinceTest extends TestCase
             ->assertExitCode(1);
 
         $this->assertSame(Status::UNKNOWN, $payout->fresh()->status);
+    }
+
+    public function test_least_recently_checked_payouts_go_first_so_a_full_limit_takes_turns(): void
+    {
+        $older = $this->payout('inv-1', Status::UNKNOWN, ['updated_at' => now()->subMinutes(5)]);
+        $waitedLonger = $this->payout('inv-2', Status::UNKNOWN, ['updated_at' => now()->subMinutes(30)]);
+        $this->fake->queueToken()->queue(FakePaymob::json(200, []), FakePaymob::json(200, []));
+
+        $this->artisan('paymob-payouts:reconcile', ['--limit' => 1])
+            ->expectsOutput('#' . $waitedLonger->id . ' inv-2 unknown ~<1m since attempt (1 check, last check never)')
+            ->expectsOutput('Checked 1, updated 0, errors 0.')
+            ->assertExitCode(0);
+
+        // The one just checked goes to the back of the queue.
+        Carbon::setTestNow(now()->addMinutes(10));
+        $this->artisan('paymob-payouts:reconcile', ['--limit' => 1])
+            ->expectsOutput('#' . $older->id . ' inv-1 unknown ~10m since attempt (1 check, last check never)')
+            ->assertExitCode(0);
+    }
+
+    public function test_unknown_payouts_paymob_keeps_not_finding_are_checked_less_often(): void
+    {
+        $tooSoon = $this->payout('u-1', Status::UNKNOWN, ['checks' => 6, 'last_checked_at' => now()->subMinutes(10)]);
+        $dueAgain = $this->payout('u-2', Status::UNKNOWN, ['checks' => 6, 'last_checked_at' => now()->subMinutes(31)]);
+        $fewChecks = $this->payout('u-3', Status::UNKNOWN, ['checks' => 5, 'last_checked_at' => now()->subMinutes(3)]);
+        $neverChecked = $this->payout('u-4', Status::UNKNOWN, ['checks' => 40]);
+        $laterTierTooSoon = $this->payout('u-5', Status::UNKNOWN, ['checks' => 24, 'last_checked_at' => now()->subHours(5)]);
+        $laterTierDue = $this->payout('u-6', Status::UNKNOWN, ['checks' => 24, 'last_checked_at' => now()->subHours(7)]);
+        $pending = $this->payout('p-1', Status::PENDING, ['checks' => 40, 'last_checked_at' => now()->subMinutes(10)]);
+        $sending = $this->payout('s-1', Payout::SENDING, ['checks' => 40, 'last_checked_at' => now()->subMinutes(10)]);
+
+        $due = Payout::needsCheck(2)->dueForCheck([6 => 30, 12 => 120, 24 => 360])->orderBy('id')->pluck('id')->all();
+
+        $this->assertSame([$dueAgain->id, $fewChecks->id, $neverChecked->id, $laterTierDue->id, $pending->id, $sending->id], $due);
+        $this->assertNotContains($tooSoon->id, $due);
+        $this->assertNotContains($laterTierTooSoon->id, $due);
+        $this->assertCount(8, Payout::needsCheck(2)->dueForCheck([])->get(), '[] turns the backoff off');
+        $this->assertCount(8, Payout::needsCheck(2)->get(), 'needsCheck itself is unchanged');
+    }
+
+    public function test_the_command_shows_how_many_unknown_payouts_are_waiting(): void
+    {
+        $this->payout('u-1', Status::UNKNOWN, ['checks' => 6, 'last_checked_at' => now()->subMinutes(10)]);
+        $this->payout('u-2', Status::UNKNOWN, ['checks' => 12, 'last_checked_at' => now()->subMinutes(60)]);
+
+        $this->artisan('paymob-payouts:reconcile')
+            ->expectsOutput('2 unknown payouts not due yet (checked less often after many checks).')
+            ->expectsOutput('Nothing to check.')
+            ->assertExitCode(0);
+
+        config(['paymob-payouts.reconcile_backoff' => []]);
+        $this->fake->queueToken()->queue(FakePaymob::json(200, []), FakePaymob::json(200, []));
+        $this->artisan('paymob-payouts:reconcile')
+            ->doesntExpectOutput('2 unknown payouts not due yet (checked less often after many checks).')
+            ->expectsOutput('Checked 2, updated 0, errors 0.')
+            ->assertExitCode(0);
+    }
+
+    public function test_a_running_process_starts_recording_soon_after_the_migration(): void
+    {
+        $this->migrate(false);
+        $this->fake->queueToken()->queue(
+            new ConnectException('timed out', new Request('POST', 'x')),
+            new ConnectException('timed out', new Request('POST', 'x')),
+            new ConnectException('timed out', new Request('POST', 'x'))
+        );
+        $this->manager->send('ref-1', $this->vodafone());
+
+        (new \AddUnknownSinceToPaymobPayoutsTable())->up();
+
+        // Within the minute the missing column is still remembered: nothing breaks, nothing recorded.
+        $this->assertNull($this->manager->send('ref-2', $this->vodafone())->fresh()->unknown_since);
+
+        Carbon::setTestNow(now()->addSeconds(61));
+        $payout = $this->manager->send('ref-3', $this->vodafone())->fresh();
+        $this->assertSame(Status::UNKNOWN, $payout->status);
+        $this->assertSame(now()->getTimestamp(), $payout->unknown_since->getTimestamp());
     }
 
     // k.

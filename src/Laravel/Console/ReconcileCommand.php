@@ -11,9 +11,12 @@ use OmarRaafat\PaymobPayouts\Laravel\PayoutManager;
  * Settles payouts that are pending, unknown (timed out) or were interrupted while sending.
  * Prints one line per payout checked, so stuck ones stay visible:
  *
- *   #12 inv-1042 unknown 3h12m (7 checks, last check 4m ago)
+ *   #12 inv-1042 unknown 3h12m (9 checks, last check 32m ago)
  *   #14 inv-1050 pending (2 checks, last check 6m ago)
  *   #15 inv-1051 → successful
+ *
+ * Least recently checked payouts go first, so a full --limit takes turns. Unknown payouts that
+ * Paymob keeps not finding are checked less often (config reconcile_backoff), never failed.
  *
  * Schedule it every few minutes:
  *
@@ -27,10 +30,33 @@ class ReconcileCommand extends Command
 
     protected $description = 'Check pending / unknown Paymob payouts with Paymob and record the final result';
 
+    /** Used when the app's config has no reconcile_backoff key (published or cached before 1.1.0). */
+    private const BACKOFF = [6 => 30, 12 => 120, 24 => 360];
+
     public function handle(PayoutManager $manager): int
     {
         $olderThan = (int) ($this->option('older-than') ?? config('paymob-payouts.reconcile_after_minutes', 2));
-        $payouts = Payout::needsCheck($olderThan)->orderBy('id')->limit((int) $this->option('limit'))->get();
+        $backoff = (array) config('paymob-payouts.reconcile_backoff', self::BACKOFF);
+        $payouts = Payout::needsCheck($olderThan)
+            ->dueForCheck($backoff)
+            // Least recently touched first: every check refreshes updated_at, so when more payouts
+            // need checking than --limit allows, they take turns instead of the lowest ids every run.
+            ->orderBy('updated_at')
+            ->orderBy('id')
+            ->limit((int) $this->option('limit'))
+            ->get();
+
+        $waiting = $backoff
+            ? Payout::needsCheck($olderThan)->count() - Payout::needsCheck($olderThan)->dueForCheck($backoff)->count()
+            : 0;
+        if ($waiting > 0) {
+            // Not checked this run, but still stuck: keep them visible.
+            $this->line(sprintf(
+                '%d unknown %s not due yet (checked less often after many checks).',
+                $waiting,
+                $waiting === 1 ? 'payout' : 'payouts'
+            ));
+        }
 
         if ($payouts->isEmpty()) {
             $this->info('Nothing to check.');

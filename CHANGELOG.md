@@ -10,14 +10,18 @@ No public method signature changes. This release adds a migration (see Upgrade b
 - `unknown_since` column and migration `2026_12_07_000000_add_unknown_since_to_paymob_payouts_table`: when a payout entered `unknown`, cleared when it leaves. Kept while a payout stays unknown, so polling does not reset it. Nullable, no backfill, idempotent and reversible.
 - `Payout::unknownSince()` and `Payout::unknownSinceIsExact()`.
 - `paymob-payouts:reconcile` now prints every checked payout with its status, check count, last check and, for unknown payouts, how long they have been unknown.
+- Backoff for unknown payouts that Paymob keeps not finding: they are checked less often as their checks add up (every run, then every 30 minutes, 2 hours, 6 hours by default). They are still never marked failed. New config key `reconcile_backoff` (`[]` turns it off) and query scope `Payout::dueForCheck()`. The command prints how many unknown payouts are waiting for their next check.
 
 ### Changed
 - The reconcile output has one line per checked payout, not only the ones whose status changed. The summary line, options and exit codes are unchanged.
+- The reconcile command checks the least recently checked payouts first (it used to go by id), so a full `--limit` no longer re-checks the same oldest payouts every run while newer ones wait.
+- `Payout::needsCheck()` is unchanged.
 
 ### Upgrade
 - Publish and run the new migration: `php artisan vendor:publish --tag=paymob-payouts-migrations`, then `php artisan migrate`.
 - Payouts that were already unknown show an approximate age from `created_at`, marked with `~`.
-- The package keeps working before the migration is run, but the exact age is only recorded after it. Restart queue workers after migrating.
+- The package keeps working before the migration is run, but the exact age is only recorded after it. Running processes notice the new column within a minute; no restart is needed.
+- Apps with a published config get the backoff defaults automatically; add `reconcile_backoff` to the published file only to change them.
 
 ## [1.0.4] - 2026-12-06
 

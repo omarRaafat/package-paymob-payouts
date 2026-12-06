@@ -40,7 +40,10 @@ class PayoutManager
     /** @var PaymobPayouts */
     private $paymob;
 
-    /** @var array<string, bool> Whether the unknown_since column exists, per table. */
+    /** Seconds before a missing unknown_since column is looked for again. */
+    private const SCHEMA_RECHECK_SECONDS = 60;
+
+    /** @var array<string, bool|int> Per table: true once unknown_since exists, else when it was found missing. */
     private static $unknownSinceColumn = [];
 
     public function __construct(PaymobPayouts $paymob)
@@ -249,16 +252,25 @@ class PayoutManager
      * Whether the unknown_since migration has been run. An app may upgrade the package before it
      * migrates: writing a missing column would throw inside send() right after Paymob was called,
      * leaving the payout stuck in "sending". Until the migration runs the package works as before,
-     * only without the exact unknown age. Checked once per table per process.
+     * only without the exact unknown age. Once found, the column is remembered for the process.
+     * While missing it is looked for again every minute, so a long-running queue worker starts
+     * recording soon after the migration runs, without a restart and without a query per call.
      */
     private function hasUnknownSince(Payout $payout): bool
     {
         $table = $payout->getTable();
-        if (!isset(self::$unknownSinceColumn[$table])) {
-            self::$unknownSinceColumn[$table] = Schema::hasColumn($table, 'unknown_since');
+        $known = self::$unknownSinceColumn[$table] ?? null;
+        if ($known === true) {
+            return true;
+        }
+        if (is_int($known) && now()->getTimestamp() - $known < self::SCHEMA_RECHECK_SECONDS) {
+            return false;
         }
 
-        return self::$unknownSinceColumn[$table];
+        $exists = Schema::hasColumn($table, 'unknown_since');
+        self::$unknownSinceColumn[$table] = $exists ?: now()->getTimestamp();
+
+        return $exists;
     }
 
     /** @internal Forget the cached column check (tests, or after migrating in a long-running process). */
