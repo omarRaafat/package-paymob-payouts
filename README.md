@@ -160,7 +160,7 @@ php artisan vendor:publish --tag=paymob-payouts-migrations
 php artisan migrate        # creates the paymob_payouts table
 ```
 
-Upgrading from an earlier version? Publish the migrations again and run `php artisan migrate`: 1.0.4 and 1.1.0 each add a migration (see [Upgrading to 1.0.4](#upgrading-to-104) and [Upgrading to 1.1.0](#upgrading-to-110)).
+Upgrading from an earlier version? Publish the migrations again and run `php artisan migrate`: 1.0.4 and 1.1.1 each add a migration (see [Upgrading to 1.0.4](#upgrading-to-104) and [Upgrading to 1.1.1](#upgrading-to-111)).
 
 **2. Add your credentials to `.env`**
 
@@ -224,7 +224,7 @@ if ($payout->isSuccessful()) {
 | `isSuccessful()`, `isFailed()`, `isInFlight()` | `isInFlight()` = pending, unknown or sending: wait, don't resend |
 | `reference`, `client_reference_id`, `transaction_id` | Your reference, the id sent to Paymob, Paymob's id |
 | `active_reference` | Managed by the package (equals `reference` while active, empty once failed). Do not write it by hand. |
-| `unknown_since`, `unknownSince()` | Managed by the package: when the payout became `unknown`, empty unless it is unknown. `unknownSince()` falls back to `created_at` for rows that were unknown before 1.1.0 (`unknownSinceIsExact()` is then false). |
+| `unknown_since`, `unknownSince()` | Managed by the package: when the payout became `unknown`, empty unless it is unknown. `unknownSince()` falls back to `created_at` for rows that were unknown before 1.1.1 (`unknownSinceIsExact()` is then false). |
 | `amount`, `issuer`, `destination`, `maskedDestination()` | What was sent where |
 | `status_code`, `status_description`, `response` | Paymob's answer |
 | `payable`, `created_by`, `meta` | What it was for and who sent it |
@@ -259,9 +259,9 @@ php artisan migrate
 - Rolling back on SQLite older than 3.35 with Laravel 8 – 10 needs `doctrine/dbal`; without it the rollback refuses and changes nothing.
 - Plain PHP use (no Laravel) is not affected: the guard belongs to the Laravel `PayoutManager` and its table.
 
-### Upgrading to 1.1.0
+### Upgrading to 1.1.1
 
-1.1.0 adds a nullable `unknown_since` column (when a payout became `unknown`). Publish and run the new migration:
+1.1.1 adds a nullable `unknown_since` column (when a payout became `unknown`). Publish and run the new migration:
 
 ```bash
 php artisan vendor:publish --tag=paymob-payouts-migrations
@@ -299,7 +299,7 @@ The `paymob-payouts:reconcile` command (step 5) asks Paymob about payouts that a
 Checked 4, updated 1, errors 0.
 ```
 
-For `unknown` payouts the age is how long they have been unknown; `~… since attempt` means it is counted from when the payout was attempted (rows from before 1.1.0), so it may be overstated. The oldest unknown ones are the ones to chase with Paymob.
+For `unknown` payouts the age is how long they have been unknown; `~… since attempt` means it is counted from when the payout was attempted (rows from before 1.1.1), so it may be overstated. The oldest unknown ones are the ones to chase with Paymob.
 
 - Payouts checked least recently go first, so when more payouts need checking than `--limit` (default 100) allows, they take turns.
 - An `unknown` payout that Paymob keeps not finding is checked less often as its checks add up: by default every run for about the first 30 minutes, then every 30 minutes, then every 2 hours, then every 6 hours. It is never marked failed. Change this with `reconcile_backoff` in `config/paymob-payouts.php` (`[checks so far => minutes between checks]`, `[]` = every run). Pending payouts are always checked on every run.

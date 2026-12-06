@@ -30,7 +30,7 @@ class ReconcileCommand extends Command
 
     protected $description = 'Check pending / unknown Paymob payouts with Paymob and record the final result';
 
-    /** Used when the app's config has no reconcile_backoff key (published or cached before 1.1.0). */
+    /** Used when the app's config has no reconcile_backoff key (published or cached before 1.1.1). */
     private const BACKOFF = [6 => 30, 12 => 120, 24 => 360];
 
     public function handle(PayoutManager $manager): int

@@ -2,7 +2,9 @@
 
 All notable changes to this package are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [1.1.0] - 2026-12-07
+## [1.1.1] - 2026-12-07
+
+1.1.0 was withdrawn: it was published before this release was finished (it has the `unknown_since` column and the new reconcile output, but not the fair order, the backoff or the schema re-check). Use 1.1.1. If you installed 1.1.0, update the package; there is no new migration.
 
 No public method signature changes. This release adds a migration (see Upgrade below).
 
