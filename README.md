@@ -1,5 +1,9 @@
 # Paymob Payouts for PHP & Laravel
 
+PHP package for Paymob Payouts: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash, Orange Cash), bank accounts and cards. The optional Laravel integration adds duplicate-payout protection.
+
+باكيدج PHP للتحويل من رصيد Paymob Payouts إلى محافظ الموبايل (فودافون كاش، اتصالات كاش، أورنج كاش) والحسابات البنكية. تكامل لارافيل اختياري بيمنع التحويل المكرر.
+
 Send money from your **Paymob Payouts** balance to Egyptian **mobile wallets** (Vodafone Cash, Etisalat Cash, Orange Cash, bank wallets), **bank cards**, **bank accounts** (instant transfer) and **Egypt Post** — with the safety checks a real payout system needs.
 
 - **Plain PHP client** (PHP 7.4 – 8.3, any framework): log in, send a payout, check its status, read your balance.
@@ -21,6 +25,8 @@ Sending money is easy. Not sending it **twice** is the hard part.
 | Each payout needs to be traceable | Every request carries a unique `client_reference_id` you can look up at Paymob. |
 | Access tokens expire every 60 minutes | Tokens are cached, refreshed, and renewed automatically on a 401. |
 | Logs | Phone, card and national-id numbers are masked (`010****4567`). |
+
+More on why a timeout must not be treated as a failure: [A timeout is not a failed payout](https://dev.to/omarelgendy/a-timeout-is-not-a-failed-payout-how-to-never-send-the-same-transfer-twice-2hg).
 
 ---
 
