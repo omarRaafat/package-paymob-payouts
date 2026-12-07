@@ -23,6 +23,14 @@ jobs:
             testbench: '^9.0'
           - php: '8.3'
             testbench: '^10.0'
+          - php: '8.4'
+            testbench: '^10.0'
+          - php: '8.3'
+            testbench: '^11.0'
+          - php: '8.4'
+            testbench: '^11.0'
+          - php: '8.5'
+            testbench: '^11.0'
 
     name: PHP ${{ matrix.php }} / Testbench ${{ matrix.testbench }}
 
@@ -40,6 +48,64 @@ jobs:
           # CI tests old Laravel versions on purpose; let them install despite advisories.
           composer config policy.advisories.block false
           composer require "orchestra/testbench:${{ matrix.testbench }}" --dev --no-update --no-interaction
+          composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Run tests
+        run: vendor/bin/phpunit
+
+  # The duplicate-payout guard relies on the database: a unique index, and a refused insert inside
+  # a transaction. Run the same tests on MySQL and PostgreSQL, oldest and newest supported Laravel.
+  databases:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [mysql, pgsql]
+        stack:
+          - { php: '7.4', testbench: '^6.0' }
+          - { php: '8.4', testbench: '^11.0' }
+
+    name: ${{ matrix.db }} / PHP ${{ matrix.stack.php }} / Testbench ${{ matrix.stack.testbench }}
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: paymob_payouts
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: paymob_payouts
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=20
+
+    env:
+      TEST_DB: ${{ matrix.db }}
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: ${{ matrix.db == 'mysql' && '3306' || '5432' }}
+      TEST_DB_DATABASE: paymob_payouts
+      TEST_DB_USERNAME: ${{ matrix.db == 'mysql' && 'root' || 'postgres' }}
+      TEST_DB_PASSWORD: root
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.stack.php }}
+          extensions: json, pdo_sqlite, pdo_mysql, pdo_pgsql
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer config policy.advisories.block false
+          composer require "orchestra/testbench:${{ matrix.stack.testbench }}" --dev --no-update --no-interaction
           composer update --prefer-dist --no-interaction --no-progress
 
       - name: Run tests

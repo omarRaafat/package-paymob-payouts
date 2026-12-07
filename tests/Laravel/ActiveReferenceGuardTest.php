@@ -35,8 +35,8 @@ class ActiveReferenceGuardTest extends TestCase
         // A file, not :memory:, so a second connection ("another server") sees the same database.
         $this->dbFile = tempnam(sys_get_temp_dir(), 'paymob-payouts-');
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', ['driver' => 'sqlite', 'database' => $this->dbFile, 'prefix' => '']);
-        $app['config']->set('database.connections.other_server', ['driver' => 'sqlite', 'database' => $this->dbFile, 'prefix' => '']);
+        $app['config']->set('database.connections.testing', TestDatabase::connection($this->dbFile));
+        $app['config']->set('database.connections.other_server', TestDatabase::connection($this->dbFile));
         $app['config']->set('cache.default', 'array');
         $app['config']->set('paymob-payouts.client_id', 'cid');
         $app['config']->set('paymob-payouts.client_secret', 'cs');
@@ -48,6 +48,7 @@ class ActiveReferenceGuardTest extends TestCase
     {
         parent::setUp();
         require_once __DIR__ . '/../../database/migrations/2026_01_01_000000_create_paymob_payouts_table.php';
+        TestDatabase::dropPayoutsTable();
         (new \CreatePaymobPayoutsTable())->up();
         require_once __DIR__ . '/../../database/migrations/2026_12_06_000000_add_active_reference_to_paymob_payouts_table.php';
         (new \AddActiveReferenceToPaymobPayoutsTable())->up();

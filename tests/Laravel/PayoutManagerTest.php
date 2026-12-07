@@ -34,7 +34,7 @@ class PayoutManagerTest extends TestCase
     protected function getEnvironmentSetUp($app)
     {
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+        $app['config']->set('database.connections.testing', TestDatabase::connection());
         $app['config']->set('cache.default', 'array');
         $app['config']->set('paymob-payouts.client_id', 'cid');
         $app['config']->set('paymob-payouts.client_secret', 'cs');
@@ -46,6 +46,7 @@ class PayoutManagerTest extends TestCase
     {
         parent::setUp();
         require_once __DIR__ . '/../../database/migrations/2026_01_01_000000_create_paymob_payouts_table.php';
+        TestDatabase::dropPayoutsTable();
         (new \CreatePaymobPayoutsTable())->up();
         require_once __DIR__ . '/../../database/migrations/2026_12_06_000000_add_active_reference_to_paymob_payouts_table.php';
         (new \AddActiveReferenceToPaymobPayoutsTable())->up();

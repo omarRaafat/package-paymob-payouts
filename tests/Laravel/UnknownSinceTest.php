@@ -35,7 +35,7 @@ class UnknownSinceTest extends TestCase
     protected function getEnvironmentSetUp($app)
     {
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+        $app['config']->set('database.connections.testing', TestDatabase::connection());
         $app['config']->set('cache.default', 'array');
         $app['config']->set('paymob-payouts.client_id', 'cid');
         $app['config']->set('paymob-payouts.client_secret', 'cs');

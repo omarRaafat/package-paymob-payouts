@@ -23,7 +23,7 @@ class UnknownSinceMigrationTest extends TestCase
     protected function getEnvironmentSetUp($app)
     {
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+        $app['config']->set('database.connections.testing', TestDatabase::connection());
         $app['config']->set('cache.default', 'array');
     }
 
@@ -34,6 +34,7 @@ class UnknownSinceMigrationTest extends TestCase
         require_once __DIR__ . '/../../database/migrations/2026_01_01_000000_create_paymob_payouts_table.php';
         require_once __DIR__ . '/../../database/migrations/2026_12_06_000000_add_active_reference_to_paymob_payouts_table.php';
         require_once __DIR__ . '/../../database/migrations/2026_12_07_000000_add_unknown_since_to_paymob_payouts_table.php';
+        TestDatabase::dropPayoutsTable();
         (new \CreatePaymobPayoutsTable())->up();
         (new \AddActiveReferenceToPaymobPayoutsTable())->up();
         $this->table = config('paymob-payouts.table', 'paymob_payouts');
@@ -75,8 +76,7 @@ class UnknownSinceMigrationTest extends TestCase
         $migration = new \AddUnknownSinceToPaymobPayoutsTable();
         $migration->up();
 
-        $sqlite = DB::connection()->getPdo()->query('select sqlite_version()')->fetchColumn();
-        if (!class_exists('Doctrine\DBAL\Schema\Table') && version_compare($sqlite, '3.35.0', '<')) {
+        if (TestDatabase::cannotDropColumns()) {
             // Old SQLite without doctrine/dbal cannot drop a column: down() refuses before changing anything.
             try {
                 $migration->down();
