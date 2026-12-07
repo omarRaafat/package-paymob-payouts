@@ -2,7 +2,7 @@
 
 PHP package for Paymob Payouts: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash, Orange Cash), bank accounts and cards. The optional Laravel integration adds duplicate-payout protection.
 
-باكيدج PHP للتحويل من رصيد Paymob Payouts إلى محافظ الموبايل (فودافون كاش، اتصالات كاش، أورنج كاش) والحسابات البنكية. تكامل لارافيل اختياري بيمنع التحويل المكرر.
+باكيدج PHP للتحويل من رصيد Paymob Payouts لمحافظ الموبايل (فودافون كاش، اتصالات كاش، أورنج كاش) والحسابات والكروت البنكية، ومعاها تكامل اختياري مع Laravel بيمنع تكرار التحويل.
 
 Send money from your **Paymob Payouts** balance to Egyptian **mobile wallets** (Vodafone Cash, Etisalat Cash, Orange Cash, bank wallets), **bank cards**, **bank accounts** (instant transfer) and **Egypt Post** — with the safety checks a real payout system needs.
 
