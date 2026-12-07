@@ -38,4 +38,8 @@ return [
     // With the defaults and a 5-minute schedule: every run for about 30 minutes, then every 30
     // minutes, then every 2 hours, then every 6 hours. [] checks it on every run.
     'reconcile_backoff' => [6 => 30, 12 => 120, 24 => 360],
+
+    // Alert: fire the PayoutStuck event (once per payout) when a payout has been "unknown" this
+    // many minutes and Paymob still cannot confirm it. Listen to it to notify someone. null = off.
+    'stuck_after_minutes' => 60,
 ];

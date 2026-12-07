@@ -2,6 +2,7 @@
 
 namespace OmarRaafat\PaymobPayouts\Laravel;
 
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -14,6 +15,7 @@ use OmarRaafat\PaymobPayouts\DisbursementResult;
 use OmarRaafat\PaymobPayouts\Exceptions\PaymobPayoutsException;
 use OmarRaafat\PaymobPayouts\Laravel\Events\PayoutFailed;
 use OmarRaafat\PaymobPayouts\Laravel\Events\PayoutPending;
+use OmarRaafat\PaymobPayouts\Laravel\Events\PayoutStuck;
 use OmarRaafat\PaymobPayouts\Laravel\Events\PayoutSucceeded;
 use OmarRaafat\PaymobPayouts\Laravel\Exceptions\DuplicatePayoutException;
 use OmarRaafat\PaymobPayouts\Laravel\Models\Payout;
@@ -33,7 +35,7 @@ use OmarRaafat\PaymobPayouts\Status;
  *   unknown or in progress (DuplicatePayoutException). Only after a FAILED one can it be retried.
  * - A row is saved before Paymob is called; the answer updates it.
  * - Timeouts become "unknown" and are settled later by reconcile() / `php artisan paymob-payouts:reconcile`.
- * - Events: PayoutSucceeded, PayoutFailed, PayoutPending (pending or unknown).
+ * - Events: PayoutSucceeded, PayoutFailed, PayoutPending (pending or unknown), PayoutStuck (unknown too long).
  */
 class PayoutManager
 {
@@ -135,6 +137,8 @@ class PayoutManager
         }
 
         $before = $payout->status;
+        // Read before it is overwritten below: tells whether the payout just became stuck.
+        $previousCheck = $payout->last_checked_at;
         $result = $this->paymob->transactionStatus($payout->transaction_id, $payout->client_reference_id, $payout->isBankTransaction());
 
         $payout->checks++;
@@ -152,15 +156,18 @@ class PayoutManager
                 $payout->status_description = 'Not found at Paymob. Check the Paymob dashboard (client reference '
                     . $payout->client_reference_id . ') before sending again.';
                 $payout->save();
+                $this->announceIfStuck($payout, $previousCheck);
 
                 return true;
             }
             $payout->save();
+            $this->announceIfStuck($payout, $previousCheck);
 
             return false;
         }
 
         $this->apply($payout, $result, false);
+        $this->announceIfStuck($payout, $previousCheck);
 
         return $payout->status !== $before;
     }
@@ -236,6 +243,29 @@ class PayoutManager
         } elseif ($fromSend) {
             Event::dispatch(new PayoutPending($payout));
         }
+    }
+
+    /**
+     * Fires PayoutStuck on the check where an unknown payout passes stuck_after_minutes. Once per
+     * payout without storing anything: a later check finds its previous check already past that
+     * moment and stays quiet. A payout that was already past it before this release is not
+     * announced; the reconcile output still shows its age.
+     */
+    private function announceIfStuck(Payout $payout, ?CarbonInterface $previousCheck): void
+    {
+        $limit = (int) config('paymob-payouts.stuck_after_minutes', 60);
+        $since = $payout->unknownSince();
+        if ($limit <= 0 || !$since) {
+            return;
+        }
+
+        $stuckAt = $since->getTimestamp() + $limit * 60;
+        $now = now()->getTimestamp();
+        if ($now < $stuckAt || ($previousCheck && $previousCheck->getTimestamp() >= $stuckAt)) {
+            return;
+        }
+
+        Event::dispatch(new PayoutStuck($payout, intdiv($now - $since->getTimestamp(), 60)));
     }
 
     /** Adds unknown_since to the attributes, when the column exists. */

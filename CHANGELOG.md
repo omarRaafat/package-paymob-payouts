@@ -2,6 +2,21 @@
 
 All notable changes to this package are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.2.0] - 2026-12-07
+
+No database changes; no migration to run.
+
+### Added
+- `PayoutStuck` event: fired once per payout, by `reconcile()`, when a payout has been unknown longer than the new `stuck_after_minutes` setting (default 60, `null` turns it off) and Paymob still cannot confirm it. Listen to it to send an alert. Payouts that were already past the limit before this release are not announced.
+- Full `@property` list on the `Payout` model, for IDEs and static analysis.
+
+### Development
+- CI runs the tests on PHP 7.4 – 8.5 with Laravel 8 – 13, and on MySQL 8 and PostgreSQL 16 as well as SQLite.
+- PHPStan (level 5, with Larastan) runs in CI and checks the code as PHP 7.4.
+
+### Documentation
+- Supported versions updated (PHP 8.5, Laravel 13), an FAQ, and an alert example.
+
 ## [1.1.1] - 2026-12-07
 
 1.1.0 was withdrawn: it was published before this release was finished (it has the `unknown_since` column and the new reconcile output, but not the fair order, the backoff or the schema re-check). Use 1.1.1. If you installed 1.1.0, update the package; there is no new migration.

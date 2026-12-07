@@ -1,0 +1,12 @@
+# Static analysis. Runs in CI (the "phpstan" job) on the newest supported Laravel with Larastan.
+# Locally: composer require --dev larastan/larastan, then vendor/bin/phpstan analyse
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 5
+    paths:
+        - src
+        - database
+    # The package supports PHP 7.4: report anything that needs a newer PHP.
+    phpVersion: 70400

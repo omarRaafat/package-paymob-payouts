@@ -12,14 +12,28 @@ use OmarRaafat\PaymobPayouts\Status;
  * @property string $reference
  * @property string|null $active_reference  Package-managed guard: equals reference while active, NULL once failed. Do not write it by hand.
  * @property string $client_reference_id
+ * @property string|null $payable_type
+ * @property int|string|null $payable_id
+ * @property int|null $created_by
  * @property string $issuer
  * @property string $destination
  * @property string|null $full_name
  * @property string $amount
+ * @property bool $customer_bears_fees
  * @property string $status
  * @property string|null $transaction_id
+ * @property string|null $paymob_status
+ * @property string|null $status_code
  * @property string|null $status_description
+ * @property int|null $http_status
+ * @property array|null $response
+ * @property array|null $meta
+ * @property int $checks
+ * @property \Illuminate\Support\Carbon|null $last_checked_at
  * @property \Illuminate\Support\Carbon|null $unknown_since  Package-managed: when the payout became unknown, NULL otherwise. Do not write it by hand.
+ * @property \Illuminate\Support\Carbon|null $completed_at
+ * @property \Illuminate\Support\Carbon|null $created_at
+ * @property \Illuminate\Support\Carbon|null $updated_at
  */
 class Payout extends Model
 {

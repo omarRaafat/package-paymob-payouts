@@ -285,7 +285,7 @@ class PaymobPayouts
         try {
             return $this->http->request($method, $this->config->baseUrl() . $path, $options);
         } catch (GuzzleException $e) {
-            throw new ApiException($e->getMessage(), 0, [], $e instanceof \Throwable ? $e : null);
+            throw new ApiException($e->getMessage(), 0, [], $e);
         }
     }
 

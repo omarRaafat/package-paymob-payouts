@@ -10,6 +10,11 @@
         "wallet-payout",
         "mobile-wallet",
         "vodafone-cash",
+        "etisalat-cash",
+        "orange-cash",
+        "paymob-payouts",
+        "disbursement",
+        "bank-transfer",
         "egypt",
         "laravel",
         "php"

@@ -53,6 +53,28 @@ jobs:
       - name: Run tests
         run: vendor/bin/phpunit
 
+  # Static analysis, analysed as PHP 7.4 code. Larastan needs Laravel 11+, so it runs on Laravel 12
+  # only and is installed here, not in composer.json (it cannot install next to Laravel 8 - 10).
+  phpstan:
+    runs-on: ubuntu-latest
+    name: PHPStan
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer config policy.advisories.block false
+          composer require "orchestra/testbench:^10.0" "larastan/larastan:^3.0" --dev --no-update --no-interaction
+          composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Analyse
+        run: vendor/bin/phpstan analyse --error-format=github --no-progress --memory-limit=1G
+
   # The duplicate-payout guard relies on the database: a unique index, and a refused insert inside
   # a transaction. Run the same tests on MySQL and PostgreSQL, oldest and newest supported Laravel.
   databases:

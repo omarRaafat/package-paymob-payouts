@@ -1,12 +1,12 @@
 # Paymob Payouts for PHP & Laravel
 
-PHP package for Paymob Payouts: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash, Orange Cash), bank accounts and cards. The optional Laravel integration adds duplicate-payout protection.
+PHP and Laravel package for the **Paymob Payouts (disbursement) API**: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash / e& money, Orange Cash), bank accounts, bank cards and Egypt Post. The optional Laravel integration stops the same payout from being sent twice.
 
 باكيدج PHP للتحويل من رصيد Paymob Payouts لمحافظ الموبايل (فودافون كاش، اتصالات كاش، أورنج كاش) والحسابات والكروت البنكية، ومعاها تكامل اختياري مع Laravel بيمنع تكرار التحويل.
 
 Send money from your **Paymob Payouts** balance to Egyptian **mobile wallets** (Vodafone Cash, Etisalat Cash, Orange Cash, bank wallets), **bank cards**, **bank accounts** (instant transfer) and **Egypt Post** — with the safety checks a real payout system needs.
 
-- **Plain PHP client** (PHP 7.4 – 8.3, any framework): log in, send a payout, check its status, read your balance.
+- **Plain PHP client** (PHP 7.4 – 8.5, any framework): log in, send a payout, check its status, read your balance.
 - **Laravel add-on** (optional): a `paymob_payouts` table, **duplicate-payout protection**, events, and a command that settles timed-out payouts.
 
 > Built on Paymob's **official Payouts API**, following Paymob's own documentation and request formats, with duplicate-payout protection built in. Test on Paymob **staging** before going live.
@@ -38,8 +38,9 @@ composer require omarraafat/paymob-payouts
 
 | Requirement | Supported |
 |---|---|
-| PHP | 7.4 – 8.3 |
-| Laravel (optional) | 8 – 12 (auto-discovered) |
+| PHP | 7.4 – 8.5 |
+| Laravel (optional) | 8 – 13 (auto-discovered) |
+| Database (Laravel) | MySQL, PostgreSQL or SQLite (the tests run on all three) |
 | Paymob | A **Payouts** account (staging and / or production) |
 
 You need **Paymob Payouts** credentials (client id, client secret, username, password). These are different from Paymob Accept (online payments) keys — ask your Paymob account manager. Using Laravel? Skip to [Laravel in 5 steps](#laravel).
@@ -105,7 +106,7 @@ $request = DisbursementRequest::vodafone('01001234567', 100)
 | Issuer | Code | Needs |
 |---|---|---|
 | Vodafone Cash | `vodafone` | `msisdn` |
-| Etisalat Cash | `etisalat` | `msisdn` |
+| Etisalat Cash (e& money) | `etisalat` | `msisdn` |
 | Orange Cash | `orange` | `msisdn`, `full_name` |
 | Bank wallet | `bank_wallet` | `msisdn`, `full_name` |
 | Bank card | `bank_card` | `bank_card_number`, `bank_code`, `full_name`, `bank_transaction_type` (`salary`, `credit_card`, `prepaid_card`, `cash_transfer`) |
@@ -279,6 +280,7 @@ php artisan migrate
 | `PayoutSucceeded` | Money sent (on send or when reconciled). |
 | `PayoutFailed` | Refused; nothing sent. |
 | `PayoutPending` | Pending or unknown; will be reconciled. |
+| `PayoutStuck` | Unknown for longer than `stuck_after_minutes` (default 60) and Paymob still cannot confirm it. Fired once per payout. |
 
 ```php
 Event::listen(PayoutSucceeded::class, function ($event) {
@@ -303,6 +305,17 @@ For `unknown` payouts the age is how long they have been unknown; `~… since at
 
 - Payouts checked least recently go first, so when more payouts need checking than `--limit` (default 100) allows, they take turns.
 - An `unknown` payout that Paymob keeps not finding is checked less often as its checks add up: by default every run for about the first 30 minutes, then every 30 minutes, then every 2 hours, then every 6 hours. It is never marked failed. Change this with `reconcile_backoff` in `config/paymob-payouts.php` (`[checks so far => minutes between checks]`, `[]` = every run). Pending payouts are always checked on every run.
+
+**Alerts.** When a payout has been `unknown` for longer than `stuck_after_minutes` (default 60, `null` = off) and Paymob still cannot confirm it, reconcile fires `PayoutStuck` once for it. Send yourself a message from a listener:
+
+```php
+use OmarRaafat\PaymobPayouts\Laravel\Events\PayoutStuck;
+
+Event::listen(PayoutStuck::class, function (PayoutStuck $event) {
+    Log::critical("Payout {$event->payout->reference} unknown for {$event->minutes} minutes: check it in the Paymob dashboard.");
+    // or: Notification::route('mail', 'finance@example.com')->notify(new PayoutStuckNotification($event->payout));
+});
+```
 
 A payout Paymob cannot find is **never** marked failed automatically — check it in the Paymob dashboard, then:
 
@@ -365,7 +378,7 @@ Going live: switch to your production credentials and `PAYMOB_PAYOUTS_ENV=produc
 - Only **trusted, authenticated** code paths should be able to trigger a payout. Never expose a public "send payout" endpoint without authentication, authorisation and an audit log.
 - Restrict who can change payout destinations (wallet number, card, IBAN), and notify the account owner when they change.
 - Use a **shared** cache / token store in production so tokens are reused across servers.
-- Schedule `paymob-payouts:reconcile`, and alert on payouts stuck in `unknown` (the command prints how long each has been unknown; `unknown_since` holds the time for your own alerts).
+- Schedule `paymob-payouts:reconcile`, and alert on payouts stuck in `unknown`: listen to the `PayoutStuck` event (see [Settling timed-out payouts](#settling-timed-out-payouts)). The command also prints how long each has been unknown.
 - Test on **staging** first; switch `PAYMOB_PAYOUTS_ENV=production` only when ready.
 
 ## Verified against Paymob staging
@@ -386,7 +399,30 @@ composer install
 composer test
 ```
 
-The tests use recorded fake Paymob answers — they never send real money.
+The tests use recorded fake Paymob answers — they never send real money. CI runs them on PHP 7.4 – 8.5 with Laravel 8 – 13, on SQLite, MySQL and PostgreSQL, and runs PHPStan (with Larastan).
+
+## FAQ
+
+**How do I send money to Vodafone Cash from Laravel?**
+Install the package, add your Paymob Payouts credentials, then call `app(PayoutManager::class)->send('invoice-1042', DisbursementRequest::vodafone('01001234567', 250))`. See [Laravel in 5 steps](#laravel).
+
+**Are Paymob Payouts credentials the same as Paymob Accept keys?**
+No. Payouts has its own client id, client secret, username and password. Ask your Paymob account manager.
+
+**What happens if Paymob times out during a payout?**
+The payout is recorded as `unknown`, never `failed`, because the money may already have left. `paymob-payouts:reconcile` asks Paymob later and records the real result.
+
+**Can the same invoice be paid twice by mistake?**
+Not through `PayoutManager`: one reference can have only one successful or in-progress payout, enforced by a cache lock and a unique index in the database. After a failed payout you can send the same reference again.
+
+**Which payout types are supported?**
+Vodafone Cash, Etisalat Cash (e& money), Orange Cash, bank wallets, bank cards, instant bank transfers and Egypt Post. See [Payout types](#payout-types).
+
+**إزاي أحول فلوس لفودافون كاش من Laravel؟**
+نزّل الباكيدج، حط بيانات Paymob Payouts في `.env`، وبعدين استخدم `PayoutManager::send()` مع `DisbursementRequest::vodafone()`. التفاصيل في [Laravel in 5 steps](#laravel).
+
+**لو Paymob ما ردّش وقت التحويل، الفلوس هتتبعت مرتين؟**
+لا. التحويل بيتسجل `unknown` ومش بيتبعت تاني، والأمر `paymob-payouts:reconcile` بيسأل Paymob بعدين ويسجل النتيجة الحقيقية.
 
 ## License
 
