@@ -53,7 +53,7 @@ jobs:
       - name: Run tests
         run: vendor/bin/phpunit
 
-  # Static analysis, analysed as PHP 7.4 code. Larastan needs Laravel 11+, so it runs on Laravel 12
+  # Static analysis. Larastan needs Laravel 11+, so it runs on Laravel 12
   # only and is installed here, not in composer.json (it cannot install next to Laravel 8 - 10).
   phpstan:
     runs-on: ubuntu-latest

@@ -12,7 +12,7 @@ No database changes; no migration to run.
 
 ### Development
 - CI runs the tests on PHP 7.4 – 8.5 with Laravel 8 – 13, and on MySQL 8 and PostgreSQL 16 as well as SQLite.
-- PHPStan (level 5, with Larastan) runs in CI and checks the code as PHP 7.4.
+- PHPStan (level 5, with Larastan) runs in CI.
 
 ### Documentation
 - Supported versions updated (PHP 8.5, Laravel 13), an FAQ, and an alert example.

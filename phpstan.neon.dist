@@ -8,5 +8,5 @@ parameters:
     paths:
         - src
         - database
-    # The package supports PHP 7.4: report anything that needs a newer PHP.
-    phpVersion: 70400
+    # No phpVersion setting: it would also apply to Laravel's own PHP 8 code, which PHPStan then
+    # cannot read. PHP 7.4 compatibility is checked by running the tests on PHP 7.4 in CI.
