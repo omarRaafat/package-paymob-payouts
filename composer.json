@@ -1,6 +1,6 @@
 {
     "name": "omarraafat/paymob-payouts",
-    "description": "PHP package for Paymob Payouts: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash, Orange Cash), bank accounts and cards. Optional Laravel integration with duplicate-payout protection.",
+    "description": "Paymob wallet payouts for Egypt in Laravel: send money to mobile wallets and bank accounts.",
     "type": "library",
     "license": "MIT",
     "homepage": "https://github.com/omarRaafat/package-paymob-payouts",
