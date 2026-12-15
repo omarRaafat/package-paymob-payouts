@@ -1,4 +1,5 @@
-# Paymob Payouts for PHP & Laravel
+# Paymob wallet payouts for PHP & Laravel
+Wallet payouts in Laravel, end to end: [Paymob payouts in Laravel: a wallet payout that can't be sent twice](https://dev.to/omarelgendy/paymob-payouts-in-laravel-a-wallet-payout-that-cant-be-sent-twice-47bp).
 
 PHP and Laravel package for the **Paymob Payouts (disbursement) API**: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash / e& money, Orange Cash), bank accounts, bank cards and Egypt Post. The optional Laravel integration stops the same payout from being sent twice.
 
