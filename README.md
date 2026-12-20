@@ -1,4 +1,10 @@
 # Paymob wallet payouts for PHP & Laravel
+
+[![Latest version](https://img.shields.io/packagist/v/omarraafat/paymob-payouts.svg)](https://packagist.org/packages/omarraafat/paymob-payouts)
+[![PHP](https://img.shields.io/packagist/php-v/omarraafat/paymob-payouts.svg)](https://packagist.org/packages/omarraafat/paymob-payouts)
+[![Tests](https://github.com/omarRaafat/package-paymob-payouts/actions/workflows/tests.yml/badge.svg)](https://github.com/omarRaafat/package-paymob-payouts/actions/workflows/tests.yml)
+[![License](https://img.shields.io/packagist/l/omarraafat/paymob-payouts.svg)](LICENSE)
+
 Wallet payouts in Laravel, end to end: [Paymob payouts in Laravel: a wallet payout that can't be sent twice](https://dev.to/omarelgendy/paymob-payouts-in-laravel-a-wallet-payout-that-cant-be-sent-twice-47bp).
 
 PHP and Laravel package for the **Paymob Payouts (disbursement) API**: send money to Egyptian mobile wallets (Vodafone Cash, Etisalat Cash / e& money, Orange Cash), bank accounts, bank cards and Egypt Post. The optional Laravel integration stops the same payout from being sent twice.
@@ -11,6 +17,12 @@ Send money from your **Paymob Payouts** balance to Egyptian **mobile wallets** (
 - **Laravel add-on** (optional): a `paymob_payouts` table, **duplicate-payout protection**, events, and a command that settles timed-out payouts.
 
 > Built on Paymob's **official Payouts API**, following Paymob's own documentation and request formats, with duplicate-payout protection built in. Test on Paymob **staging** before going live.
+
+```bash
+composer require omarraafat/paymob-payouts
+```
+
+[Why not just call the API](#why-not-just-call-the-api) · [Plain PHP](#plain-php) · [Laravel in 5 steps](#laravel) · [Payout types](#payout-types) · [Testing on staging](#testing-on-paymob-staging) · [FAQ](#faq)
 
 ---
 
@@ -424,6 +436,17 @@ Vodafone Cash, Etisalat Cash (e& money), Orange Cash, bank wallets, bank cards, 
 
 **لو Paymob ما ردّش وقت التحويل، الفلوس هتتبعت مرتين؟**
 لا. التحويل بيتسجل `unknown` ومش بيتبعت تاني، والأمر `paymob-payouts:reconcile` بيسأل Paymob بعدين ويسجل النتيجة الحقيقية.
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+- Found a bug, or a payout type that answers differently than described here? Open an issue with the request and the response you got, with phone, card and national-id numbers masked.
+- Sending a fix: keep one rule intact. A timeout or a 5xx stays `unknown` and is never recorded as `failed`.
+- Run `composer test` before opening a pull request. CI runs the same suite on PHP 7.4 – 8.5, on SQLite, MySQL and PostgreSQL, plus PHPStan.
+- Small, focused pull requests are easier to review and land faster.
+
+If this package saves you from sending a payout twice, a star helps other Laravel developers find it.
 
 ## License
 
